@@ -39,7 +39,10 @@ class _LoginScreenState extends State<LoginScreen> {
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = _friendly(e.message));
     } catch (_) {
-      if (mounted) setState(() => _error = 'Não foi possível entrar. Verifique sua conexão.');
+      if (mounted)
+        setState(
+          () => _error = 'Não foi possível entrar. Verifique sua conexão.',
+        );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -47,8 +50,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String _friendly(String message) {
     final m = message.toLowerCase();
-    if (m.contains('invalid login credentials')) return 'E-mail ou senha incorretos.';
-    if (m.contains('email not confirmed')) return 'Confirme o e-mail da conta no Supabase.';
+    if (m.contains('invalid login credentials'))
+      return 'E-mail ou senha incorretos.';
+    if (m.contains('email not confirmed'))
+      return 'Confirme o e-mail da conta no Supabase.';
     if (m.contains('network')) return 'Sem conexão. Verifique a internet.';
     return 'Não foi possível entrar. Confira os dados.';
   }
@@ -81,24 +86,48 @@ class _LoginScreenState extends State<LoginScreen> {
                           Container(
                             width: 44,
                             height: 44,
-                            decoration: BoxDecoration(color: lime, borderRadius: BorderRadius.circular(14)),
-                            child: const Icon(Icons.stacked_bar_chart_rounded, color: onLime),
+                            decoration: BoxDecoration(
+                              color: lime,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(
+                              Icons.stacked_bar_chart_rounded,
+                              color: onLime,
+                            ),
                           ),
                           const SizedBox(width: 12),
-                          Text('saldo', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 30, letterSpacing: -1, color: palette.ink)),
-                          Text('.', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 32, color: palette.green)),
+                          Text(
+                            'saldo',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 30,
+                              letterSpacing: -1,
+                              color: palette.ink,
+                            ),
+                          ),
+                          Text(
+                            '.',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 32,
+                              color: palette.green,
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 18),
-                      Text('Seu dinheiro, com direção.', style: Theme.of(context).textTheme.titleLarge),
-                      const SizedBox(height: 8),
                       Text(
-                        'Entre com a conta compartilhada para manter os dados sincronizados nos celulares.',
-                        style: TextStyle(color: palette.muted, height: 1.5),
+                        'Seu dinheiro, com direção.',
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
+                      const SizedBox(height: 8),
+
                       if (widget.message != null) ...[
                         const SizedBox(height: 14),
-                        Text(widget.message!, style: TextStyle(color: palette.muted)),
+                        Text(
+                          widget.message!,
+                          style: TextStyle(color: palette.muted),
+                        ),
                       ],
                       const SizedBox(height: 24),
                       TextFormField(
@@ -106,8 +135,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         enabled: !_loading,
                         keyboardType: TextInputType.emailAddress,
                         autofillHints: const [AutofillHints.email],
-                        decoration: const InputDecoration(labelText: 'E-mail', prefixIcon: Icon(Icons.mail_outline_rounded)),
-                        validator: (v) => (v == null || !v.contains('@') || v.trim().length < 5)
+                        decoration: const InputDecoration(
+                          labelText: 'E-mail',
+                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                        ),
+                        validator: (v) =>
+                            (v == null ||
+                                !v.contains('@') ||
+                                v.trim().length < 5)
                             ? 'Informe um e-mail válido.'
                             : null,
                       ),
@@ -121,12 +156,21 @@ class _LoginScreenState extends State<LoginScreen> {
                           labelText: 'Senha',
                           prefixIcon: const Icon(Icons.lock_outline_rounded),
                           suffixIcon: IconButton(
-                            tooltip: _showPassword ? 'Ocultar senha' : 'Mostrar senha',
-                            onPressed: () => setState(() => _showPassword = !_showPassword),
-                            icon: Icon(_showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                            tooltip: _showPassword
+                                ? 'Ocultar senha'
+                                : 'Mostrar senha',
+                            onPressed: () =>
+                                setState(() => _showPassword = !_showPassword),
+                            icon: Icon(
+                              _showPassword
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                            ),
                           ),
                         ),
-                        validator: (v) => (v == null || v.length < 6) ? 'Informe a senha.' : null,
+                        validator: (v) => (v == null || v.length < 6)
+                            ? 'Informe a senha.'
+                            : null,
                         onFieldSubmitted: (_) => _loading ? null : _submit(),
                       ),
                       if (_error != null) ...[
@@ -143,9 +187,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 14),
                       Text(
-                        'Use o mesmo login no seu celular e no da sua esposa.',
+                        'Faça login e coloque os valores certinhos, to de olho.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: palette.muted, fontSize: 12, height: 1.5),
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 12,
+                          height: 1.5,
+                        ),
                       ),
                     ],
                   ),
