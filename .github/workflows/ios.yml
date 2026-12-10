@@ -1,0 +1,47 @@
+name: Build iOS IPA (unsigned)
+
+# Gera um .ipa SEM assinatura em um runner macOS na nuvem.
+# Depois baixe o artifact e instale no iPhone com Sideloadly / AltStore / SideStore.
+# Nao altera nada do Android.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build iOS (sem assinatura)
+        run: flutter build ios --release --no-codesign --dart-define-from-file=dart_defines.json
+
+      - name: Empacotar .ipa (sem assinatura)
+        run: |
+          cd build/ios/iphoneos
+          rm -rf Payload Saldo.ipa
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          zip -r -q Saldo.ipa Payload
+
+      - name: Enviar artifact com o .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Saldo-ipa
+          path: build/ios/iphoneos/Saldo.ipa
+          if-no-files-found: error
+          retention-days: 14

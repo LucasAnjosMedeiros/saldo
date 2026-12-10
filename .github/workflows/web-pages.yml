@@ -1,0 +1,65 @@
+name: Deploy Web (GitHub Pages)
+
+# Compila o Flutter para web e publica como PWA no GitHub Pages.
+# URL: https://SEU_USUARIO.github.io/SEU_REPO/  (ou a raiz se o repo for
+# SEU_USUARIO.github.io). No iPhone: Safari > Compartilhar > Adicionar a Tela
+# de Inicio. Nao expira e nao precisa de assinatura Apple.
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Configurar Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build web
+        run: |
+          flutter pub get
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          if [ "$REPO" = "${OWNER}.github.io" ]; then
+            BASE_HREF="/"
+          else
+            BASE_HREF="/${REPO}/"
+          fi
+          echo "Base href: $BASE_HREF"
+          flutter build web --release --base-href "$BASE_HREF" --dart-define-from-file=dart_defines.json
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy para GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
