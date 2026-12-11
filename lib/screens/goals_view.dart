@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../models/goal_deposit.dart';
 import '../models/savings_goal.dart';
 import '../services/exchange_service.dart';
 import '../theme.dart';
@@ -18,14 +19,23 @@ class GoalsView extends StatefulWidget {
   const GoalsView({
     super.key,
     required this.goals,
+    required this.deposits,
     required this.onSave,
     required this.onDelete,
+    required this.onContribute,
     this.service,
   });
 
   final List<SavingsGoal> goals;
+  final List<GoalDeposit> deposits;
   final Future<void> Function(SavingsGoal) onSave;
   final Future<void> Function(SavingsGoal) onDelete;
+  final Future<void> Function(
+    SavingsGoal goal,
+    int amountCents, {
+    required bool withdraw,
+  })
+  onContribute;
   final ExchangeService? service;
 
   @override
@@ -100,9 +110,29 @@ class _GoalsViewState extends State<GoalsView> {
         builder: (_) => _ContributionDialog(
           goal: goal,
           withdraw: withdraw,
-          onSave: widget.onSave,
+          onContribute: widget.onContribute,
         ),
       );
+
+  List<MapEntry<String, int>> _monthlyHistory(String goalId) {
+    final byMonth = <String, int>{};
+    for (final deposit in widget.deposits) {
+      if (deposit.goalId != goalId) continue;
+      final period =
+          '${deposit.date.year}-${deposit.date.month.toString().padLeft(2, '0')}';
+      byMonth[period] = (byMonth[period] ?? 0) + deposit.amountCents;
+    }
+    final entries = byMonth.entries.toList()
+      ..sort((a, b) => b.key.compareTo(a.key));
+    return entries;
+  }
+
+  String _periodLabel(String period) {
+    final parts = period.split('-');
+    final year = int.parse(parts[0]);
+    final month = int.parse(parts[1]);
+    return DateFormat('MMMM yyyy', 'pt_BR').format(DateTime(year, month));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -259,6 +289,7 @@ class _GoalsViewState extends State<GoalsView> {
     final today = DateUtils.dateOnly(DateTime.now());
     final late =
         date != null && DateUtils.dateOnly(date).isBefore(today) && !complete;
+    final history = _monthlyHistory(goal.id);
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -354,6 +385,72 @@ class _GoalsViewState extends State<GoalsView> {
               height: 1.5,
             ),
           ),
+          if (goal.monthlyCents > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.autorenew_rounded, size: 15, color: palette.green),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${_goalMoney(goal.monthlyCents, goal.currency)} por mês (automático)',
+                      style: TextStyle(
+                        color: palette.green,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (history.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Icon(
+                Icons.calendar_month_outlined,
+                size: 18,
+                color: palette.green,
+              ),
+              title: Text(
+                'Histórico por mês',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              children: [
+                for (final item in history)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _periodLabel(item.key),
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        Text(
+                          '${item.value >= 0 ? '+' : '−'} ${_goalMoney(item.value.abs(), goal.currency)}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: item.value >= 0
+                                ? palette.green
+                                : palette.coral,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
           if (date != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -419,7 +516,7 @@ class _GoalForm extends StatefulWidget {
 
 class _GoalFormState extends State<_GoalForm> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController _title, _target, _saved;
+  late final TextEditingController _title, _target, _saved, _monthly;
   late String _currency;
   DateTime? _deadline;
   bool _saving = false;
@@ -433,6 +530,11 @@ class _GoalFormState extends State<_GoalForm> {
       text: goal == null ? '' : moneyInput(goal.targetCents),
     );
     _saved = TextEditingController(text: moneyInput(goal?.savedCents ?? 0));
+    _monthly = TextEditingController(
+      text: (goal?.monthlyCents ?? 0) == 0
+          ? ''
+          : moneyInput(goal!.monthlyCents),
+    );
     _currency = goal?.currency ?? 'BRL';
     _deadline = goal?.deadline;
   }
@@ -442,6 +544,7 @@ class _GoalFormState extends State<_GoalForm> {
     _title.dispose();
     _target.dispose();
     _saved.dispose();
+    _monthly.dispose();
     super.dispose();
   }
 
@@ -452,6 +555,14 @@ class _GoalFormState extends State<_GoalForm> {
       _error = null;
     });
     try {
+      final monthlyCents = parseMoney(_monthly.text.trim()) ?? 0;
+      // Ao ativar o recorrente pela primeira vez, ele passa a valer a partir
+      // deste mês (evita cobrar meses antigos). Se já estava ativo, preserva
+      // a data de início original.
+      final previousMonthly = widget.goal?.monthlyCents ?? 0;
+      final startsOn = previousMonthly == 0 && monthlyCents > 0
+          ? DateTime.now()
+          : widget.goal?.startsOn;
       await widget.onSave(
         SavingsGoal(
           id:
@@ -462,6 +573,8 @@ class _GoalFormState extends State<_GoalForm> {
           savedCents: parseMoney(_saved.text)!,
           currency: _currency,
           deadline: _deadline,
+          monthlyCents: monthlyCents,
+          startsOn: startsOn,
         ),
       );
       if (mounted) Navigator.pop(context);
@@ -575,6 +688,28 @@ class _GoalFormState extends State<_GoalForm> {
                 },
               ),
               const SizedBox(height: 16),
+              TextFormField(
+                controller: _monthly,
+                enabled: !_saving,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Guardar todo mês (opcional)',
+                  prefixText: _currency == 'USD' ? 'US\$ ' : 'R\$ ',
+                  helperText:
+                      'Valor somado automaticamente ao guardado a cada mês.',
+                ),
+                validator: (value) {
+                  final text = (value ?? '').trim();
+                  if (text.isEmpty) return null;
+                  final cents = parseMoney(text);
+                  return cents == null || cents < 0
+                      ? 'Informe um valor válido ou deixe vazio.'
+                      : null;
+                },
+              ),
+              const SizedBox(height: 16),
               OutlinedButton.icon(
                 onPressed: _saving
                     ? null
@@ -638,11 +773,16 @@ class _ContributionDialog extends StatefulWidget {
   const _ContributionDialog({
     required this.goal,
     required this.withdraw,
-    required this.onSave,
+    required this.onContribute,
   });
   final SavingsGoal goal;
   final bool withdraw;
-  final Future<void> Function(SavingsGoal) onSave;
+  final Future<void> Function(
+    SavingsGoal goal,
+    int amountCents, {
+    required bool withdraw,
+  })
+  onContribute;
   @override
   State<_ContributionDialog> createState() => _ContributionDialogState();
 }
@@ -667,16 +807,7 @@ class _ContributionDialogState extends State<_ContributionDialog> {
     final goal = widget.goal;
     final cents = parseMoney(_amount.text)!;
     try {
-      await widget.onSave(
-        SavingsGoal(
-          id: goal.id,
-          title: goal.title,
-          targetCents: goal.targetCents,
-          savedCents: goal.savedCents + (widget.withdraw ? -cents : cents),
-          currency: goal.currency,
-          deadline: goal.deadline,
-        ),
-      );
+      await widget.onContribute(goal, cents, withdraw: widget.withdraw);
       if (mounted) Navigator.pop(context);
     } catch (_) {
       if (mounted) {

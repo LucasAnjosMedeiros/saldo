@@ -9,6 +9,8 @@ class FinanceEntry {
     required this.date,
     required this.isIncome,
     this.isPaid = true,
+    this.sourceRecurringId,
+    this.sourcePeriod,
   });
 
   final String id;
@@ -19,6 +21,12 @@ class FinanceEntry {
   final bool isIncome;
   final bool isPaid;
 
+  /// Preenchidos apenas em lançamentos gerados por uma conta recorrente.
+  /// O par ([sourceRecurringId], [sourcePeriod]) identifica o débito de um mês
+  /// e é preservado no backup para que a restauração não gere duplicatas.
+  final String? sourceRecurringId;
+  final String? sourcePeriod;
+
   FinanceEntry copyWith({
     String? title,
     String? category,
@@ -26,6 +34,8 @@ class FinanceEntry {
     DateTime? date,
     bool? isIncome,
     bool? isPaid,
+    String? sourceRecurringId,
+    String? sourcePeriod,
   }) => FinanceEntry(
     id: id,
     title: title ?? this.title,
@@ -34,6 +44,8 @@ class FinanceEntry {
     date: date ?? this.date,
     isIncome: isIncome ?? this.isIncome,
     isPaid: isPaid ?? this.isPaid,
+    sourceRecurringId: sourceRecurringId ?? this.sourceRecurringId,
+    sourcePeriod: sourcePeriod ?? this.sourcePeriod,
   );
 
   Map<String, Object?> toMap() => {
@@ -45,6 +57,8 @@ class FinanceEntry {
     // A API e o backup representam os indicadores como 0 e 1.
     'is_income': isIncome ? 1 : 0,
     'is_paid': isPaid ? 1 : 0,
+    if (sourceRecurringId != null) 'source_recurring_id': sourceRecurringId,
+    if (sourcePeriod != null) 'source_period': sourcePeriod,
   };
 
   factory FinanceEntry.fromMap(Map<String, Object?> map) => FinanceEntry(
@@ -55,6 +69,8 @@ class FinanceEntry {
     date: DateTime.parse(map['date'] as String),
     isIncome: map['is_income'] == 1,
     isPaid: (map['is_paid'] ?? 1) == 1,
+    sourceRecurringId: map['source_recurring_id'] as String?,
+    sourcePeriod: map['source_period'] as String?,
   );
 }
 

@@ -72,7 +72,9 @@ Map<String, dynamic> decodeBackup(Uint8List bytes) {
   }
   if (json is! Map<String, dynamic> ||
       json['app'] != 'saldo' ||
-      json['schemaVersion'] != 2 ||
+      (json['schemaVersion'] != 2 &&
+          json['schemaVersion'] != 3 &&
+          json['schemaVersion'] != 4) ||
       json['entries'] is! List ||
       json['goals'] is! List ||
       json['budgets'] is! List) {

@@ -55,3 +55,10 @@ create policy "goals own" on public.goals
 alter publication supabase_realtime add table public.entries;
 alter publication supabase_realtime add table public.budgets;
 alter publication supabase_realtime add table public.goals;
+
+-- Contas recorrentes: execute também o arquivo supabase/recurring.sql.
+-- Ele cria a tabela recurring_entries, as funções de geração mensal e o cron.
+
+-- Metas com valor recorrente e histórico mensal: execute também o arquivo
+-- supabase/goals_recurring.sql. Ele adiciona monthly_cents/starts_on na tabela
+-- goals, cria a tabela goal_deposits e as funções de geração mensal.

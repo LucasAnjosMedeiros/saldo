@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/finance_database.dart';
 import '../models/finance_entry.dart';
+import '../models/goal_deposit.dart';
 import '../models/month_summary.dart';
+import '../models/recurring_entry.dart';
 import '../models/savings_goal.dart';
 import 'goals_view.dart';
 import 'dashboard_view.dart';
@@ -15,6 +17,7 @@ import '../theme.dart';
 import '../utils/money.dart';
 import '../widgets/entry_form.dart';
 import '../widgets/finance_widgets.dart';
+import '../widgets/recurring_form.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.database, this.onToggleTheme});
@@ -28,6 +31,8 @@ class _HomeScreenState extends State<HomeScreen> {
   late final FinanceDatabase _database;
   List<FinanceEntry> _entries = [];
   List<SavingsGoal> _goals = [];
+  List<GoalDeposit> _deposits = [];
+  List<RecurringEntry> _recurring = [];
   bool _onlyPending = false;
   Map<String, int> _budgets = {};
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
@@ -39,6 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _error;
   final _search = TextEditingController();
   RealtimeChannel? _channel;
+  RealtimeChannel? _recurringChannel;
   Timer? _refreshDebounce;
   bool _refreshing = false;
 
@@ -54,13 +60,22 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _refreshDebounce?.cancel();
-    final channel = _channel;
-    if (channel != null) {
-      unawaited(Supabase.instance.client.removeChannel(channel));
-    }
+    unawaited(_removeChannels());
     _search.dispose();
     if (widget.database == null) unawaited(_database.close());
     super.dispose();
+  }
+
+  Future<void> _removeChannels() async {
+    final channels = [_channel, _recurringChannel];
+    _channel = null;
+    _recurringChannel = null;
+    for (final channel in channels) {
+      if (channel == null) continue;
+      try {
+        await Supabase.instance.client.removeChannel(channel);
+      } catch (_) {}
+    }
   }
 
   Future<void> _load() async {
@@ -72,7 +87,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = 'Nao foi possivel carregar seus dados. Verifique a conexao e tente novamente.';
+          _error =
+              'Nao foi possivel carregar seus dados. Verifique a conexao e tente novamente.';
         });
       }
     }
@@ -82,14 +98,26 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_refreshing) return;
     _refreshing = true;
     try {
+      await _database.generateDueRecurringEntries();
+      await _database.generateDueGoalContributions();
       final entries = await _database.getEntries();
       final budgets = await _database.getBudgets();
       final goals = await _database.getGoals();
+      List<RecurringEntry> recurring = const [];
+      try {
+        recurring = await _database.getRecurringEntries();
+      } catch (_) {}
+      List<GoalDeposit> deposits = const [];
+      try {
+        deposits = await _database.getGoalDeposits();
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _entries = entries;
           _budgets = budgets;
           _goals = goals;
+          _deposits = deposits;
+          _recurring = recurring;
           _loading = false;
           _error = null;
         });
@@ -105,10 +133,57 @@ class _HomeScreenState extends State<HomeScreen> {
       final uid = client.auth.currentUser?.id;
       if (uid == null) return;
       _channel = client.channel('saldo-$uid')
-        ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'entries', filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid), callback: (_) => _scheduleRefresh())
-        ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'budgets', filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid), callback: (_) => _scheduleRefresh())
-        ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'goals', filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid), callback: (_) => _scheduleRefresh())
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'entries',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: uid,
+          ),
+          callback: (_) => _scheduleRefresh(),
+        )
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'budgets',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: uid,
+          ),
+          callback: (_) => _scheduleRefresh(),
+        )
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'goals',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: uid,
+          ),
+          callback: (_) => _scheduleRefresh(),
+        )
         ..subscribe();
+      // Canal separado: se a tabela ainda não existir (recurring.sql não
+      // executado), o realtime das demais tabelas continua funcionando.
+      try {
+        _recurringChannel = client.channel('saldo-recurring-$uid')
+          ..onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'recurring_entries',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'user_id',
+              value: uid,
+            ),
+            callback: (_) => _scheduleRefresh(),
+          )
+          ..subscribe();
+      } catch (_) {}
     } catch (_) {}
   }
 
@@ -122,9 +197,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _signOut() async {
     try {
       _refreshDebounce?.cancel();
-      final channel = _channel;
-      _channel = null;
-      if (channel != null) await Supabase.instance.client.removeChannel(channel);
+      await _removeChannels();
       await Supabase.instance.client.auth.signOut();
     } catch (_) {
       _message('Nao foi possivel sair agora.');
@@ -247,6 +320,65 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _editRecurring([RecurringEntry? entry]) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => RecurringForm(
+        entry: entry,
+        onSave: (value) async {
+          await _database.saveRecurringEntry(value);
+          await _refresh();
+        },
+      ),
+    );
+    if (saved == true) {
+      _message(
+        entry == null
+            ? 'Conta recorrente criada.'
+            : 'Conta recorrente atualizada.',
+      );
+    }
+  }
+
+  Future<void> _deleteRecurring(RecurringEntry entry) async {
+    if (!await _confirm(
+      'Excluir conta recorrente?',
+      '“${entry.title}” será removida e não gerará novos lançamentos. Os lançamentos já criados serão mantidos.',
+      'Excluir',
+    )) {
+      return;
+    }
+    try {
+      await _database.deleteRecurringEntry(entry.id);
+      await _refresh();
+      _message('Conta recorrente excluída.');
+    } catch (_) {
+      _message('Não foi possível excluir a conta recorrente.');
+    }
+  }
+
+  Future<void> _toggleRecurring(RecurringEntry entry) async {
+    try {
+      await _database.saveRecurringEntry(
+        entry.active
+            ? entry.copyWith(active: false)
+            : entry.copyWith(active: true, startsOn: DateTime.now()),
+      );
+      await _refresh();
+      _message(
+        entry.active
+            ? 'Conta recorrente pausada.'
+            : 'Conta recorrente reativada.',
+      );
+    } catch (_) {
+      _message('Não foi possível atualizar a conta recorrente.');
+    }
+  }
+
   Future<void> _budget(String category) async {
     final controller = TextEditingController(
       text: moneyInput(_budgets[category] ?? 0),
@@ -351,6 +483,24 @@ class _HomeScreenState extends State<HomeScreen> {
     _message('Meta atualizada. Cada passo conta!');
   }
 
+  Future<void> _contribute(
+    SavingsGoal goal,
+    int amountCents, {
+    required bool withdraw,
+  }) async {
+    try {
+      await _database.recordGoalContribution(
+        goal,
+        amountCents,
+        withdraw: withdraw,
+      );
+      await _refresh();
+      _message(withdraw ? 'Valor retirado da meta.' : 'Valor guardado na meta.');
+    } catch (_) {
+      _message('Não foi possível atualizar a meta.');
+    }
+  }
+
   Future<void> _deleteGoal(SavingsGoal goal) async {
     if (!await _confirm(
       'Excluir meta?',
@@ -418,14 +568,25 @@ class _HomeScreenState extends State<HomeScreen> {
       onQueryChanged: (value) => setState(() => _query = value),
       onFilterChanged: (value) => setState(() => _filter = value),
       onPendingChanged: (value) => setState(() => _onlyPending = value),
+      onCreateRecurring: () => _editRecurring(),
       entryTile: _entryTile,
     ),
     2 => PlanningView(
       summary: summary,
       budgets: _budgets,
+      recurring: _recurring,
       onEditBudget: _budget,
+      onEditRecurring: _editRecurring,
+      onDeleteRecurring: _deleteRecurring,
+      onToggleRecurring: _toggleRecurring,
     ),
-    _ => GoalsView(goals: _goals, onSave: _saveGoal, onDelete: _deleteGoal),
+    _ => GoalsView(
+      goals: _goals,
+      deposits: _deposits,
+      onSave: _saveGoal,
+      onDelete: _deleteGoal,
+      onContribute: _contribute,
+    ),
   };
   @override
   Widget build(BuildContext context) {

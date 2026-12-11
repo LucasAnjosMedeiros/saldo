@@ -15,6 +15,7 @@ class HistoryView extends StatelessWidget {
     required this.onQueryChanged,
     required this.onFilterChanged,
     required this.onPendingChanged,
+    required this.onCreateRecurring,
     required this.entryTile,
   });
   final MonthSummary summary;
@@ -25,6 +26,7 @@ class HistoryView extends StatelessWidget {
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<int> onFilterChanged;
   final ValueChanged<bool> onPendingChanged;
+  final VoidCallback onCreateRecurring;
   final Widget Function(FinanceEntry) entryTile;
 
   @override
@@ -45,6 +47,15 @@ class HistoryView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: onCreateRecurring,
+              icon: const Icon(Icons.autorenew_rounded, size: 18),
+              label: const Text('Conta Recorrente'),
+            ),
+          ),
+          const SizedBox(height: 14),
           TextField(
             controller: search,
             onChanged: onQueryChanged,
